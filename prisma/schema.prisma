@@ -1,7 +1,5 @@
-// This is your Prisma schema file,
-// learn more about it in the docs: https://pris.ly/d/prisma-schema
-
-// Get a free hosted Postgres database in seconds: `npx create-db`
+// Esquema Domos El Tabo — Reservas y gestión
+// La URL de la BD se configura en prisma.config.ts (DATABASE_URL)
 
 generator client {
   provider = "prisma-client"
@@ -10,4 +8,315 @@ generator client {
 
 datasource db {
   provider = "postgresql"
+}
+
+// ============================================
+// USUARIOS DEL SISTEMA (admin, recepción)
+// ============================================
+model User {
+  id            String    @id @default(cuid())
+  name          String
+  email         String    @unique
+  password      String    // hash bcrypt
+  role          UserRole  @default(RECEPTION)
+  isActive      Boolean   @default(true)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  activityLogs  ActivityLog[]
+
+  @@map("users")
+}
+
+enum UserRole {
+  ADMIN
+  RECEPTION
+}
+
+// ============================================
+// RECINTOS (propiedades físicas)
+// ============================================
+model Property {
+  id            String    @id @default(cuid())
+  name          String
+  slug          String    @unique
+  description   String?   @db.Text
+  address       String
+  phone         String
+  amenities     String[]
+  images        String[]
+  isActive      Boolean   @default(true)
+  sortOrder     Int       @default(0)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  units         Unit[]
+
+  @@map("properties")
+}
+
+// ============================================
+// UNIDADES DE ALOJAMIENTO (domos, cabañas)
+// ============================================
+model Unit {
+  id              String      @id @default(cuid())
+  propertyId      String
+  name            String
+  slug            String      @unique
+  type            UnitType
+  description     String?     @db.Text
+  maxCapacity     Int
+  bedrooms        Int
+  bathrooms       Int
+  parkingSpots    Int         @default(1)
+  amenities       String[]
+  images          String[]
+  includesBedding Boolean     @default(false)
+  allowsPets      Boolean     @default(false)
+  status          UnitStatus  @default(ACTIVE)
+  sortOrder       Int         @default(0)
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  property        Property    @relation(fields: [propertyId], references: [id])
+  reservations    Reservation[]
+  pricingRules    PricingRule[]
+  blockedDates    BlockedDate[]
+
+  @@index([propertyId])
+  @@map("units")
+}
+
+enum UnitType {
+  DOMO_FAMILIAR
+  DOMO_EXCELLENT
+  DOMO_PLAYA
+  CABANA
+}
+
+enum UnitStatus {
+  ACTIVE
+  MAINTENANCE
+  INACTIVE
+}
+
+// ============================================
+// HUÉSPEDES
+// ============================================
+model Guest {
+  id            String    @id @default(cuid())
+  firstName     String
+  lastName      String
+  email         String
+  phone         String
+  rut           String?
+  notes         String?   @db.Text
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  reservations  Reservation[]
+
+  @@index([email])
+  @@index([phone])
+  @@map("guests")
+}
+
+// ============================================
+// RESERVAS
+// ============================================
+model Reservation {
+  id              String            @id @default(cuid())
+  code            String            @unique
+  unitId          String
+  guestId         String
+  checkIn         DateTime
+  checkOut        DateTime
+  guestCount      Int
+  childrenCount   Int               @default(0)
+  totalDays       Decimal           @db.Decimal(4, 1)
+  totalPrice      Decimal           @db.Decimal(10, 0)
+  depositAmount   Decimal?          @db.Decimal(10, 0)
+  status          ReservationStatus @default(PENDING)
+  source          ReservationSource @default(WEB)
+  packId          String?
+  notes           String?           @db.Text
+  adminNotes      String?           @db.Text
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+  confirmedAt     DateTime?
+  cancelledAt     DateTime?
+
+  unit            Unit              @relation(fields: [unitId], references: [id])
+  guest           Guest             @relation(fields: [guestId], references: [id])
+  payments        Payment[]
+  pack            Pack?             @relation(fields: [packId], references: [id])
+
+  @@index([unitId, checkIn, checkOut])
+  @@index([status])
+  @@index([code])
+  @@map("reservations")
+}
+
+enum ReservationStatus {
+  PENDING
+  CONFIRMED
+  CHECKED_IN
+  CHECKED_OUT
+  CANCELLED
+  NO_SHOW
+}
+
+enum ReservationSource {
+  WEB
+  MANUAL
+  PHONE
+  WHATSAPP
+}
+
+// ============================================
+// PAGOS
+// ============================================
+model Payment {
+  id              String        @id @default(cuid())
+  reservationId   String
+  amount          Decimal       @db.Decimal(10, 0)
+  method          PaymentMethod
+  status          PaymentStatus @default(PENDING)
+  reference       String?
+  notes           String?
+  paidAt          DateTime?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  reservation     Reservation   @relation(fields: [reservationId], references: [id])
+
+  @@index([reservationId])
+  @@map("payments")
+}
+
+enum PaymentMethod {
+  TRANSFER
+  CASH
+  DEBIT
+  CREDIT
+  WIX_STORE
+  OTHER
+}
+
+enum PaymentStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+  REFUNDED
+}
+
+// ============================================
+// REGLAS DE PRECIOS (temporada, personas, día semana)
+// ============================================
+model PricingRule {
+  id              String        @id @default(cuid())
+  unitId          String?
+  unitType        UnitType?
+  name            String
+  season          Season
+  minGuests       Int           @default(1)
+  maxGuests       Int
+  pricePerDay     Decimal       @db.Decimal(10, 0)
+  startDate       DateTime?
+  endDate         DateTime?
+  daysOfWeek      Int[]
+  minStayDays     Decimal?      @db.Decimal(4, 1)
+  priority        Int           @default(0)
+  isActive        Boolean       @default(true)
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  unit            Unit?         @relation(fields: [unitId], references: [id])
+
+  @@map("pricing_rules")
+}
+
+enum Season {
+  LOW
+  HIGH
+  HOLIDAY
+  SPECIAL
+}
+
+// ============================================
+// PACKS (bloques predefinidos de estadía)
+// ============================================
+model Pack {
+  id              String    @id @default(cuid())
+  name            String
+  description     String?   @db.Text
+  unitType        UnitType?
+  minGuests       Int
+  maxGuests       Int
+  daysIncluded    Decimal   @db.Decimal(4, 1)
+  checkInDay      Int?
+  checkInTime     String?
+  checkOutDay     Int?
+  checkOutTime    String?
+  originalPrice   Decimal   @db.Decimal(10, 0)
+  salePrice       Decimal   @db.Decimal(10, 0)
+  validFrom       DateTime?
+  validUntil      DateTime?
+  isActive        Boolean   @default(true)
+  sortOrder       Int       @default(0)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  reservations    Reservation[]
+
+  @@map("packs")
+}
+
+// ============================================
+// FECHAS BLOQUEADAS
+// ============================================
+model BlockedDate {
+  id              String    @id @default(cuid())
+  unitId          String
+  startDate       DateTime
+  endDate         DateTime
+  reason          String?
+  createdAt       DateTime  @default(now())
+
+  unit            Unit      @relation(fields: [unitId], references: [id])
+
+  @@index([unitId, startDate, endDate])
+  @@map("blocked_dates")
+}
+
+// ============================================
+// LOG DE ACTIVIDAD (auditoría)
+// ============================================
+model ActivityLog {
+  id              String    @id @default(cuid())
+  userId          String?
+  action          String
+  entity          String
+  entityId        String
+  details         Json?
+  createdAt       DateTime  @default(now())
+
+  user            User?     @relation(fields: [userId], references: [id])
+
+  @@index([entity, entityId])
+  @@index([createdAt])
+  @@map("activity_logs")
+}
+
+// ============================================
+// CONFIGURACIÓN GENERAL (clave-valor)
+// ============================================
+model Setting {
+  id              String    @id @default(cuid())
+  key             String    @unique
+  value           String
+  description     String?
+  updatedAt       DateTime  @updatedAt
+
+  @@map("settings")
 }
