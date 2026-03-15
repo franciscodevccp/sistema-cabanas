@@ -1,6 +1,8 @@
 import { getPropertiesWithUnits } from "./actions";
 import { ReservarFlow } from "./reservar-flow";
 
+export const dynamic = "force-dynamic";
+
 export default async function ReservarPage() {
   const properties = await getPropertiesWithUnits();
 
